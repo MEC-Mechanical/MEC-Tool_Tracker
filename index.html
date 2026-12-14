@@ -875,6 +875,16 @@
   }
   .qr-url-note{ font-size: 11.5px; color: var(--ink-soft); text-align:center; line-height:1.5; padding: 0 6px; }
 
+  .site-footer{ flex-wrap: wrap; gap: 10px; }
+
+  /* Blank (pre-printed) tag labels: no tool name, so the tag number is printed larger */
+  .tool-label.blank .tl-logo{ margin-bottom: 0.08in; }
+  .tool-label.blank .tl-id{ font-size: 8.5pt; text-overflow: clip; }
+  .tool-label.blank .tl-name{ font-size: 4.5pt; font-weight: 600; }
+  .blank-labels-hint{ font-size: 12px; color: var(--ink-soft); line-height: 1.5; margin: 4px 0 12px; }
+  .blank-labels-hint.warn{ color: #B4532A; }
+  .blank-labels-hint code{ font-family:'IBM Plex Mono', monospace; font-size: 11.5px; word-break: break-all; }
+
   /* Print sheet (hidden on screen, shown on print) */
   #printArea{ display:none; }
   .label-sheet-grid{
@@ -894,6 +904,10 @@
     #printArea{ display:block; position:absolute; top:0; left:0; width:100%; padding: 0; }
     .label-sheet-grid.single{ page: label-page; }
     .label-sheet-grid.single .tool-label{ border: none; }
+    /* Label printer roll: one 1.5in x 0.75in label per page */
+    .label-sheet-grid.roll{ page: label-page; display:block; }
+    .label-sheet-grid.roll .tool-label{ border: none; break-after: page; page-break-after: always; }
+    .label-sheet-grid.roll .tool-label:last-child{ break-after: auto; page-break-after: auto; }
   }
 
   /* Quick scan screen */
@@ -995,6 +1009,24 @@
     display:inline-block; margin-top: 18px; color: var(--brand-light); text-decoration:underline; cursor:pointer; font-size:14px; background:none; border:none;
   }
   .qs-confirm{ text-align:center; padding: 40px 10px; }
+  .qs-tag-big{ font-family:'IBM Plex Mono', monospace; font-size: 30px; font-weight:700; letter-spacing:1px; color: var(--paper); margin: 6px 0 4px; }
+  .qs-unassigned{ text-align:center; padding-top: 40px; }
+  .qs-btn-secondary{
+    width:100%; background: transparent; color: var(--paper);
+    border: 2px solid rgba(255,255,255,0.25); padding: 13px; border-radius: 6px;
+    font-family:'Oswald'; font-size: 15px; font-weight:700; text-transform:uppercase; letter-spacing:.6px;
+    cursor:pointer; margin-top: 12px;
+  }
+  .qs-btn-secondary:hover{ border-color: var(--brand-light); color: var(--brand-light); }
+  .qs-pick-list{ display:flex; flex-direction:column; gap:8px; margin-top: 12px; text-align:left; }
+  .qs-pick-item{
+    display:flex; justify-content:space-between; align-items:center; gap:10px;
+    background: var(--navy-2); border:1px solid rgba(255,255,255,0.15); border-radius:6px;
+    padding: 12px 14px; color: var(--paper); cursor:pointer; font-size:14px; text-align:left; width:100%;
+  }
+  .qs-pick-item:hover{ border-color: var(--brand-light); }
+  .qs-pick-item .qs-pick-tag{ font-family:'IBM Plex Mono', monospace; font-size:12px; color: var(--steel-light); white-space:nowrap; }
+  .qs-pick-empty{ color: var(--steel-light); font-size: 13px; padding: 10px 0; }
   .qs-confirm .check{
     width:64px; height:64px; border-radius:50%; background: var(--green);
     display:flex; align-items:center; justify-content:center; margin: 0 auto 18px;
@@ -1118,6 +1150,10 @@
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6z"/></svg>
     Print QR Labels for All Tools
   </button>
+  <button class="btn-print-footer" id="printBlankBtn">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg>
+    Print Blank Tag Labels
+  </button>
 </div>
 
 <div id="toast" class="toast"></div>
@@ -1131,7 +1167,7 @@
     </div>
     <div class="modal-body">
       <label style="margin-bottom:10px;">QR Scan Setup</label>
-      <p style="font-size:12px; color:var(--ink-soft); line-height:1.5; margin-bottom:10px;">Tools are shared with everyone who opens this tracker. Publish or share this page, paste that link below, then each tool's QR sticker will scan straight back to it.</p>
+      <p style="font-size:12px; color:var(--ink-soft); line-height:1.5; margin-bottom:10px;">Paste the tracker's permanent web address below (for example https://tools.mecmechanical.ca/). Every QR label printed from now on points to this address, so set it before printing labels and don't change it afterwards.</p>
       <input type="url" id="siteUrlInput" placeholder="https://your-published-link..." style="margin-bottom:8px;">
       <button class="btn-save-url" id="saveUrlBtn">Save link</button>
       <div class="url-status" id="urlStatus"></div>
@@ -1147,6 +1183,10 @@
   const TOOLS_KEY = 'tools';
   const RENTALS_KEY = 'rentals';
   const SETTINGS_KEY = 'siteUrl';
+  const TAG_COUNTER_KEY = 'tagLabelsPrinted'; // highest tag number printed so far (blank labels)
+  const TAG_PREFIX = 'MEC-';
+  const TAG_DIGITS = 4;
+  const MAX_BLANK_LABELS = 500;
   const CATEGORIES = ["Hand Tools","Power tools","Pipe Joining & Fitting","Cutting, Prep & Threading","Drain cleaning","Soldering & Torches","Testing & Diagnostic","Safety Equipment","Material Handling","Vehicles"];
   const VEHICLE_CATEGORY = "Vehicles";
   const HOME_LOCATION = "MEC Tools Room";
@@ -1160,6 +1200,7 @@
   let tools = [];
   let rentals = [];
   let siteUrl = '';
+  let lastPrintedTagNum = 0;
   let currentView = 'crib'; // 'crib' | 'rented'
   let activeStatus = "All";
   let activeCategory = "All";
@@ -1297,6 +1338,11 @@
     }catch(e){
       siteUrl = '';
     }
+    try{
+      lastPrintedTagNum = parseInt(await dbGet(TAG_COUNTER_KEY), 10) || 0;
+    }catch(e){
+      lastPrintedTagNum = 0;
+    }
     const input = document.getElementById('siteUrlInput');
     input.value = siteUrl;
     updateUrlStatus();
@@ -1384,10 +1430,35 @@
   function escapeAttr(str){
     return (str==null?'':String(str)).replace(/"/g,'&quot;');
   }
-  function getScanUrl(id){
+  function getBaseUrl(){
     let base = (siteUrl && siteUrl.trim()) ? siteUrl.trim() : (window.location.origin + window.location.pathname);
-    base = base.split('#')[0].split('?')[0];
-    return base + '?scan=' + encodeURIComponent(id);
+    return base.split('#')[0].split('?')[0];
+  }
+  // Legacy sticker URL (internal tool id). Still resolved so old stickers keep working.
+  function getScanUrl(id){
+    return getBaseUrl() + '?scan=' + encodeURIComponent(id);
+  }
+  // Tag URL used by all new labels. The tag can be moved to another tool, so a label never "breaks".
+  function getTagUrl(tag){
+    return getBaseUrl() + '?tag=' + encodeURIComponent(normTag(tag));
+  }
+  function labelUrlFor(t){
+    return t.tag ? getTagUrl(t.tag) : getScanUrl(t.id);
+  }
+  function normTag(tag){
+    return (tag == null ? '' : String(tag)).trim().toUpperCase();
+  }
+  function formatTag(num){
+    return TAG_PREFIX + String(num).padStart(TAG_DIGITS, '0');
+  }
+  function tagNumber(tag){
+    const m = normTag(tag).match(/^MEC-(\d+)$/);
+    return m ? parseInt(m[1], 10) : null;
+  }
+  function findToolByTag(tag){
+    const n = normTag(tag);
+    if(!n) return null;
+    return tools.find(t => normTag(t.tag) === n) || null;
   }
 
   /* ---------- Photo handling (center-crop to square) ---------- */
@@ -1640,7 +1711,7 @@
 
   /* ---------- Add / Edit Tool Modal ---------- */
 
-  function openForm(id){
+  function openForm(id, prefillTag){
     const t = id ? tools.find(x=>x.id===id) : null;
     formPhotoData = t ? (t.photo || '') : '';
     const overlay = document.createElement('div');
@@ -1690,7 +1761,7 @@
             </div>
             <div>
               <label>Asset tag / ID</label>
-              <input type="text" id="f_tag" value="${t? escapeAttr(t.tag):''}" placeholder="e.g. MEC-0000">
+              <input type="text" id="f_tag" value="${t? escapeAttr(t.tag) : escapeAttr(prefillTag||'')}" placeholder="e.g. MEC-0000">
             </div>
           </div>
           <div class="form-row two">
@@ -1775,7 +1846,7 @@
       brand: document.getElementById('f_brand').value.trim(),
       model: document.getElementById('f_model').value.trim(),
       category: document.getElementById('f_category').value,
-      tag: document.getElementById('f_tag').value.trim(),
+      tag: normTag(document.getElementById('f_tag').value),
       status: document.getElementById('f_status').value,
       assignedTo: document.getElementById('f_assigned').value.trim(),
       location: document.getElementById('f_location').value.trim(),
@@ -1783,6 +1854,14 @@
       photo: formPhotoData,
       updated: now
     };
+    // A tag (label) can only belong to one tool. Offer to move it if it's already in use.
+    const tagOwner = data.tag ? findToolByTag(data.tag) : null;
+    if(tagOwner && (!existing || tagOwner.id !== existing.id)){
+      if(!confirm(`Tag ${data.tag} is already on "${tagOwner.name}". Move the tag to this tool instead? "${tagOwner.name}" will be left without a tag.`)) return;
+      tagOwner.tag = '';
+      tagOwner.history = tagOwner.history || [];
+      tagOwner.history.unshift({date: now, action: 'Tag Removed', detail: `Label ${data.tag} was moved to "${name}".`});
+    }
     if(existing){
       const idx = tools.findIndex(x=>x.id===existing.id);
       const prevStatus = tools[idx].status;
@@ -2109,7 +2188,7 @@
     `;
     document.body.appendChild(overlay);
     const nameLine = t.name + ((t.brand || t.model) ? ' \u2014 ' + [t.brand, t.model].filter(Boolean).join(' ') : '');
-    generateToolLabel(document.getElementById('qrLabelTarget'), t.tag || t.id, nameLine, getScanUrl(t.id));
+    generateToolLabel(document.getElementById('qrLabelTarget'), t.tag || t.id, nameLine, labelUrlFor(t));
 
     const fitPreview = ()=>{
       const frame = overlay.querySelector('.label-preview-frame');
@@ -2147,9 +2226,138 @@
       wrap.className = 'tool-label';
       sheet.appendChild(wrap);
       const nameLine = t.name + ((t.brand || t.model) ? ' \u2014 ' + [t.brand, t.model].filter(Boolean).join(' ') : '');
-      generateToolLabel(wrap, t.tag || t.id, nameLine, getScanUrl(t.id));
+      generateToolLabel(wrap, t.tag || t.id, nameLine, labelUrlFor(t));
     });
     setTimeout(()=> window.print(), 150);
+  }
+
+  /* ---------- Blank (pre-printed) tag labels ---------- */
+
+  function suggestNextTagNum(){
+    let maxUsed = lastPrintedTagNum;
+    tools.forEach(t=>{ const n = tagNumber(t.tag); if(n && n > maxUsed) maxUsed = n; });
+    return maxUsed + 1;
+  }
+
+  function openBlankLabelsModal(){
+    const start = suggestNextTagNum();
+    const usingFallback = !(siteUrl && siteUrl.trim());
+    const overlay = document.createElement('div');
+    overlay.className = 'overlay';
+    overlay.id = 'blankLabelsOverlay';
+    overlay.innerHTML = `
+      <div class="modal" style="max-width:460px;">
+        <div class="modal-head">
+          <h2>Print Blank Tag Labels</h2>
+          <button class="modal-close" id="blClose" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <p class="blank-labels-hint">Print a batch of numbered labels ahead of time. Stick one on any tool, then scan it: the first scan lets you add the tool or link it to one already in the crib.</p>
+          <div class="form-row two">
+            <div>
+              <label>First number</label>
+              <input type="number" id="bl_start" min="1" max="9999" value="${start}">
+            </div>
+            <div>
+              <label>How many labels</label>
+              <input type="number" id="bl_count" min="1" max="${MAX_BLANK_LABELS}" value="50">
+            </div>
+          </div>
+          <div class="form-row">
+            <label>Printer</label>
+            <select id="bl_layout">
+              <option value="roll">Label printer, 1.5" x 0.75" labels (one label per page)</option>
+              <option value="sheet">Letter paper sheet (labels in a grid with cut lines)</option>
+            </select>
+          </div>
+          <div class="blank-labels-hint" id="bl_range"></div>
+          <div class="qr-box">
+            <div class="label-preview-frame">
+              <div class="tool-label blank" id="blPreview"></div>
+            </div>
+          </div>
+          <div class="blank-labels-hint${usingFallback ? ' warn' : ''}">
+            ${usingFallback
+              ? 'No permanent web address is saved in Settings yet. These labels will point to <code>' + escapeHtml(getBaseUrl()) + '</code>. Set the address in Settings first if you plan to move to your own domain.'
+              : 'QR codes will point to <code>' + escapeHtml(getBaseUrl()) + '</code>'}
+          </div>
+          <div class="modal-actions">
+            <button class="btn-ghost" id="blCancel">Cancel</button>
+            <button class="btn-primary" id="blPrint">Print Labels</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+
+    const readRange = ()=>{
+      const s = parseInt(document.getElementById('bl_start').value, 10);
+      const c = parseInt(document.getElementById('bl_count').value, 10);
+      return {s, c};
+    };
+    const fitPreview = ()=>{
+      const frame = overlay.querySelector('.label-preview-frame');
+      const label = document.getElementById('blPreview');
+      if(!frame || !label) return;
+      const scale = Math.min(3, Math.max(1, frame.clientWidth / 144));
+      label.style.transform = 'scale(' + scale + ')';
+    };
+    const refresh = ()=>{
+      const {s, c} = readRange();
+      const info = document.getElementById('bl_range');
+      const valid = s >= 1 && c >= 1 && c <= MAX_BLANK_LABELS && (s + c - 1) <= 9999;
+      if(!valid){
+        info.textContent = `Enter a first number from 1 and up to ${MAX_BLANK_LABELS} labels.`;
+        info.classList.add('warn');
+        return;
+      }
+      const first = formatTag(s), last = formatTag(s + c - 1);
+      const inUse = tools.filter(t=>{ const n = tagNumber(t.tag); return n && n >= s && n <= s + c - 1; }).length;
+      const already = lastPrintedTagNum >= s;
+      let msg = `Labels ${first} to ${last}.`;
+      if(inUse) msg += ` ${inUse} of these tags are already on tools (fine if you're replacing damaged labels).`;
+      else if(already) msg += ` Some of these numbers were printed before (last printed: ${formatTag(lastPrintedTagNum)}).`;
+      info.textContent = msg;
+      info.classList.toggle('warn', !!(inUse || already));
+      generateBlankLabel(document.getElementById('blPreview'), first);
+      fitPreview();
+    };
+    ['bl_start','bl_count'].forEach(id=> document.getElementById(id).addEventListener('input', refresh));
+    refresh();
+    window.addEventListener('resize', fitPreview);
+
+    const close = ()=>{ window.removeEventListener('resize', fitPreview); overlay.remove(); };
+    document.getElementById('blClose').onclick = close;
+    document.getElementById('blCancel').onclick = close;
+    overlay.addEventListener('click', (e)=>{ if(e.target === overlay) close(); });
+    document.getElementById('blPrint').onclick = ()=>{
+      const {s, c} = readRange();
+      if(!(s >= 1 && c >= 1 && c <= MAX_BLANK_LABELS && (s + c - 1) <= 9999)){ showToast('Check the label range'); return; }
+      printBlankLabels(s, c, document.getElementById('bl_layout').value);
+      close();
+    };
+  }
+
+  function generateBlankLabel(container, tag){
+    generateToolLabel(container, tag, 'Scan to check out / return', getTagUrl(tag));
+  }
+
+  async function printBlankLabels(start, count, layout){
+    const area = document.getElementById('printArea');
+    area.innerHTML = `<div class="label-sheet-grid ${layout === 'roll' ? 'roll' : ''}" id="labelSheet"></div>`;
+    const sheet = document.getElementById('labelSheet');
+    for(let n = start; n < start + count; n++){
+      const wrap = document.createElement('div');
+      wrap.className = 'tool-label blank';
+      sheet.appendChild(wrap);
+      generateBlankLabel(wrap, formatTag(n));
+    }
+    const last = start + count - 1;
+    if(last > lastPrintedTagNum){
+      lastPrintedTagNum = last;
+      try{ await dbSet(TAG_COUNTER_KEY, String(last)); }catch(e){ /* counter is only a convenience */ }
+    }
+    setTimeout(()=> window.print(), 250);
   }
 
   /* ---------- Rental form ---------- */
@@ -2262,6 +2470,103 @@
 
     qsMode = t.status === 'Checked Out' ? 'return' : 'take';
     renderQuickScanForm(screen, t);
+  }
+
+  function qsHeaderHTML(){
+    const logo = document.querySelector('.brand-mark');
+    return `<div class="qs-header">
+        ${logo ? `<img class="brand-mark" src="${escapeAttr(logo.getAttribute('src'))}" alt="MEC Mechanical Inc. logo">` : ''}
+        <span>Tool Scanner</span>
+      </div>`;
+  }
+
+  // Entry point for labels encoding ?tag=MEC-0037
+  function showTagScan(rawTag){
+    const tag = normTag(rawTag);
+    const t = findToolByTag(tag);
+    if(t){ showQuickScan(t.id); return; }
+    const screen = document.createElement('div');
+    screen.id = 'quickScanScreen';
+    screen.className = 'quick-scan-screen';
+    document.body.appendChild(screen);
+    renderUnassignedTag(screen, tag);
+  }
+
+  function renderUnassignedTag(screen, tag){
+    screen.innerHTML = `
+      ${qsHeaderHTML()}
+      <div class="qs-body qs-unassigned">
+        <div class="qs-tag">NEW LABEL</div>
+        <div class="qs-tag-big">${escapeHtml(tag)}</div>
+        <p class="qs-sub">This label isn't linked to a tool yet. What is it stuck on?</p>
+        <button class="qs-submit" id="qsNewTool">Add a new tool</button>
+        <button class="qs-btn-secondary" id="qsLinkTool">Link to a tool already in the crib</button>
+        <button class="qs-link" id="qsBackLink">Open the full tool crib</button>
+      </div>
+    `;
+    document.getElementById('qsNewTool').onclick = ()=>{
+      closeQuickScan();
+      openForm(null, tag);
+    };
+    document.getElementById('qsLinkTool').onclick = ()=> renderLinkPicker(screen, tag);
+    document.getElementById('qsBackLink').onclick = closeQuickScan;
+  }
+
+  function renderLinkPicker(screen, tag){
+    screen.innerHTML = `
+      ${qsHeaderHTML()}
+      <div class="qs-body">
+        <div class="qs-tag">LINK LABEL</div>
+        <div class="qs-tag-big">${escapeHtml(tag)}</div>
+        <p class="qs-sub">Pick the tool this label is on. If it had an old label, the old one will stop working.</p>
+        <div class="qs-field">
+          <input type="text" id="qsPickSearch" placeholder="Search name, brand, or old tag">
+        </div>
+        <div class="qs-pick-list" id="qsPickList"></div>
+        <button class="qs-link" id="qsPickBack">Back</button>
+      </div>
+    `;
+    const list = document.getElementById('qsPickList');
+    const draw = ()=>{
+      const q = document.getElementById('qsPickSearch').value.trim().toLowerCase();
+      const matches = tools
+        .filter(t=> !q || [t.name, t.brand, t.model, t.tag].some(v=> (v||'').toLowerCase().includes(q)))
+        .sort((a,b)=> (a.name||'').localeCompare(b.name||''))
+        .slice(0, 50);
+      if(!matches.length){ list.innerHTML = '<div class="qs-pick-empty">No tools match.</div>'; return; }
+      list.innerHTML = matches.map(t=> `
+        <button class="qs-pick-item" data-id="${escapeAttr(t.id)}">
+          <span>${escapeHtml(t.name)}${(t.brand||t.model) ? ' <span style="opacity:.65">&middot; ' + escapeHtml([t.brand, t.model].filter(Boolean).join(' ')) + '</span>' : ''}</span>
+          <span class="qs-pick-tag">${t.tag ? escapeHtml(t.tag) : 'no tag'}</span>
+        </button>`).join('');
+      list.querySelectorAll('.qs-pick-item').forEach(btn=>{
+        btn.onclick = ()=> linkTagToTool(screen, tag, btn.getAttribute('data-id'));
+      });
+    };
+    document.getElementById('qsPickSearch').addEventListener('input', draw);
+    document.getElementById('qsPickBack').onclick = ()=> renderUnassignedTag(screen, tag);
+    draw();
+  }
+
+  function linkTagToTool(screen, tag, toolId){
+    const idx = tools.findIndex(x=>x.id===toolId);
+    if(idx === -1) return;
+    const t = tools[idx];
+    const oldTag = normTag(t.tag);
+    if(oldTag && oldTag !== tag){
+      if(!confirm(`"${t.name}" already has label ${oldTag}. Replace it with ${tag}? The old label will stop working.`)) return;
+    }
+    // In case the tag was claimed by another tool since this screen opened
+    const other = findToolByTag(tag);
+    if(other && other.id !== t.id){ showToast(`${tag} is already on "${other.name}"`); return; }
+    const now = Date.now();
+    tools[idx] = {...t, tag: tag, updated: now};
+    tools[idx].history = tools[idx].history || [];
+    tools[idx].history.unshift({date: now, action: 'Tag Assigned', detail: oldTag ? `Label ${tag} replaces ${oldTag}.` : `Label ${tag} linked to this tool.`});
+    saveTools();
+    showToast(`${tag} linked to ${t.name}`);
+    qsMode = tools[idx].status === 'Checked Out' ? 'return' : 'take';
+    renderQuickScanForm(screen, tools[idx]);
   }
 
   function renderQuickScanForm(screen, t){
@@ -2391,6 +2696,7 @@
     if(el) el.remove();
     const url = new URL(window.location.href);
     url.searchParams.delete('scan');
+    url.searchParams.delete('tag');
     window.history.replaceState({}, '', url.pathname + (url.search || '') + url.hash);
     render();
   }
@@ -2416,6 +2722,7 @@
     render();
   });
   document.getElementById('printAllBtn').addEventListener('click', ()=> printLabels(null));
+  document.getElementById('printBlankBtn').addEventListener('click', openBlankLabelsModal);
   document.getElementById('saveUrlBtn').addEventListener('click', saveSiteUrl);
   document.getElementById('viewCribBtn').addEventListener('click', ()=> setView('crib'));
   document.getElementById('viewRentedBtn').addEventListener('click', ()=> setView('rented'));
@@ -2523,7 +2830,10 @@
 
     const params = new URLSearchParams(window.location.search);
     const scanId = params.get('scan');
-    if(scanId){
+    const scanTag = params.get('tag');
+    if(scanTag){
+      showTagScan(scanTag);
+    } else if(scanId){
       showQuickScan(scanId);
     } else {
       render();
