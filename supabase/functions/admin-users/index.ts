@@ -7,8 +7,11 @@
 //   SITE_URL          https://tools.mecmechanical.ca
 //   MS_TENANT_ID      Microsoft 365 "Directory (tenant) ID"
 //   MS_CLIENT_ID      Microsoft 365 "Application (client) ID"
-//   MS_CLIENT_SECRET  Microsoft 365 client secret *value*
+//   MS_CERT           the certificate (tool-tracker-cert.txt), one line
+//   MS_CERT_KEY       its private key (tool-tracker-key.txt), one line
 //   MAIL_FROM         tools@mecmechanical.ca
+// (MS_CLIENT_SECRET can be used instead of the two MS_CERT values in tenants
+//  that allow client secrets.)
 // Without the MS_* secrets the function still works: it hands the admin the
 // invite link to copy and send by text instead of emailing it.
 
@@ -74,22 +77,61 @@ async function makeLink(email: string, fullName: string) {
   return { userId: rec.data.user.id, url: `${SITE_URL}/?reset=${rec.data.properties.hashed_token}`, kind: "reset" };
 }
 
+// Certificate sign-in for Microsoft (used when the tenant blocks client secrets).
+// MS_CERT / MS_CERT_KEY may be PEM text or the base64 inside it, on one line.
+function pemToDer(text: string) {
+  const b64 = text.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+}
+function b64url(bytes: Uint8Array | string) {
+  const bin = typeof bytes === "string"
+    ? unescape(encodeURIComponent(bytes))
+    : Array.from(bytes, (b) => String.fromCharCode(b)).join("");
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+async function certAssertion(aud: string, clientId: string, certText: string, keyText: string) {
+  const certDer = pemToDer(certText);
+  const sha256 = new Uint8Array(await crypto.subtle.digest("SHA-256", certDer));
+  const sha1 = new Uint8Array(await crypto.subtle.digest("SHA-1", certDer));
+  const key = await crypto.subtle.importKey(
+    "pkcs8", pemToDer(keyText), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"],
+  );
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64url(JSON.stringify({ alg: "RS256", typ: "JWT", x5t: b64url(sha1), "x5t#S256": b64url(sha256) }));
+  const body = b64url(JSON.stringify({
+    aud, iss: clientId, sub: clientId, jti: crypto.randomUUID(), nbf: now - 60, exp: now + 600,
+  }));
+  const sig = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(`${head}.${body}`)));
+  return `${head}.${body}.${b64url(sig)}`;
+}
+
 async function sendMail(to: string, subject: string, html: string) {
   const tenant = Deno.env.get("MS_TENANT_ID");
   const clientId = Deno.env.get("MS_CLIENT_ID");
   const secret = Deno.env.get("MS_CLIENT_SECRET");
+  const cert = Deno.env.get("MS_CERT");
+  const certKey = Deno.env.get("MS_CERT_KEY");
   const from = Deno.env.get("MAIL_FROM");
-  if (!tenant || !clientId || !secret || !from) throw new Error("Email sending isn't set up yet.");
+  if (!tenant || !clientId || !from || !(secret || (cert && certKey))) {
+    throw new Error("Email sending isn't set up yet.");
+  }
 
-  const tokRes = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/token`, {
+  const tokenUrl = `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/token`;
+  const form: Record<string, string> = {
+    client_id: clientId,
+    scope: "https://graph.microsoft.com/.default",
+    grant_type: "client_credentials",
+  };
+  if (cert && certKey) {
+    form.client_assertion_type = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
+    form.client_assertion = await certAssertion(tokenUrl, clientId, cert, certKey);
+  } else {
+    form.client_secret = secret!;
+  }
+  const tokRes = await fetch(tokenUrl, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: secret,
-      scope: "https://graph.microsoft.com/.default",
-      grant_type: "client_credentials",
-    }),
+    body: new URLSearchParams(form),
   });
   const tok = await tokRes.json().catch(() => ({}));
   if (!tokRes.ok || !tok.access_token) {
