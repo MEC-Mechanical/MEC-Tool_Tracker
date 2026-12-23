@@ -3074,13 +3074,26 @@
     return data;
   }
 
-  function linkBoxHTML(result, who){
+  function inviteMailto(email, who, link){
+    const first = (who || '').split(' ')[0] || 'there';
+    const subject = 'Your invitation to the MEC Tool Tracker';
+    const body = `Hi ${first},\n\nYou've been invited to the MEC Mechanical Tool & Equipment Tracker.\n\n`
+      + `Open this link, choose a password, and you're in:\n${link}\n\n`
+      + `On your phone you'll stay signed in, so after this you can just scan tool labels.\n`
+      + `The link works once and expires in 24 hours. If it expires, ask me for a new one.`;
+    return 'mailto:' + encodeURIComponent(email) + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
+  }
+  function linkBoxHTML(result, who, email){
     if(!result || result.emailed) return '';
+    const notSetUp = /isn't set up/i.test(result.emailError || '');
     return `<div class="team-link-box">
-      <strong>The email couldn't be sent</strong> (${escapeHtml(result.emailError || 'unknown reason')}).
-      Copy this link and text it to ${escapeHtml(who)} instead. It works once and expires in 24 hours.
+      ${notSetUp ? '' : `<strong>The automatic email couldn't be sent</strong> (${escapeHtml(result.emailError || 'unknown reason')}). `}
+      Send this link to ${escapeHtml(who)}. <strong>Email it</strong> opens a ready-to-send message in your Outlook. It works once and expires in 24 hours.
       <input type="text" readonly value="${escapeAttr(result.link)}" onclick="this.select()">
-      <button class="btn-ghost" data-copy="${escapeAttr(result.link)}" style="margin-top:8px;">Copy link</button>
+      <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
+        ${email ? `<a class="btn-primary" style="text-decoration:none;" href="${escapeAttr(inviteMailto(email, who, result.link))}">Email it</a>` : ''}
+        <button class="btn-ghost" data-copy="${escapeAttr(result.link)}">Copy link</button>
+      </div>
     </div>`;
   }
   function wireCopy(root){
@@ -3139,7 +3152,7 @@
       try{
         const r = await callTeamApi({ action:'invite', full_name: name, email, role });
         if(r.emailed){ showToast('Invitation emailed to ' + email); }
-        out.innerHTML = linkBoxHTML(r, name);
+        out.innerHTML = linkBoxHTML(r, name, email);
         wireCopy(out);
         document.getElementById('inv_name').value = '';
         document.getElementById('inv_email').value = '';
@@ -3208,7 +3221,7 @@
             const r = await callTeamApi(payload);
             if(act === 'resend'){
               if(r.emailed){ showToast('New link emailed to ' + u.email); btn.disabled = false; }
-              else { out.innerHTML = linkBoxHTML(r, who); wireCopy(out); btn.disabled = false; }
+              else { out.innerHTML = linkBoxHTML(r, who, u.email); wireCopy(out); btn.disabled = false; }
             } else {
               showToast('Saved');
               loadTeamList();
